@@ -95,6 +95,8 @@ class KinozalPlugin:
             response = await ctx.http.request("GET", "https://dl.kinozal.guru/")
         except TransportError:
             return PluginHealth(False, message="Kinozal is temporarily unavailable.")
+        if _is_cloudflare_challenge(response):
+            return PluginHealth(False, message=_CLOUDFLARE_MESSAGE)
         return PluginHealth(response.status_code < 500, response.status_code in {401, 403})
 
     async def check(self, target: TrackerTarget, ctx: PluginContext) -> RemoteReleaseState:
@@ -107,7 +109,7 @@ class KinozalPlugin:
             response = await ctx.http.request("GET", target.canonical_url)
         except TransportError as error:
             raise _transport_error(error) from error
-        _status(response.status_code)
+        _validate_response(response)
         try:
             parsed = parse_release_page(response.body, target.canonical_url, release_id)
         except KinozalAuthenticationRequired as error:
@@ -138,12 +140,22 @@ class KinozalPlugin:
             response = await ctx.http.request("GET", state.download_ref)
         except TransportError as error:
             raise _transport_error(error) from error
-        _status(response.status_code)
+        _validate_response(response)
         _validate_download_response(response)
         return response.body
 
 
-def _status(status: int) -> None:
+_CLOUDFLARE_MESSAGE = "Cloudflare ограничил доступ к Kinozal. Проверка будет повторена позже."
+
+
+def _is_cloudflare_challenge(response: TransportResponse) -> bool:
+    return response.headers.get("cf-mitigated", "").lower() == "challenge"
+
+
+def _validate_response(response: TransportResponse) -> None:
+    if _is_cloudflare_challenge(response):
+        raise TrackerPluginError(PluginErrorCode.ACCESS_CHALLENGE, _CLOUDFLARE_MESSAGE)
+    status = response.status_code
     if status in {401, 403}:
         raise TrackerPluginError(PluginErrorCode.AUTH_REQUIRED, "Kinozal session is required.")
     if status == 404:

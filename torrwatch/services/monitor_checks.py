@@ -146,13 +146,15 @@ class MonitorCheckService:
         except TrackerPluginError as error:
             if error.code in (PluginErrorCode.AUTH_REQUIRED, PluginErrorCode.AUTH_FAILED):
                 self._record_auth(job.id, worker_id, namespace, imported_at, "EXPIRED")
+            elif error.code == PluginErrorCode.ACCESS_CHALLENGE:
+                self._record_auth(job.id, worker_id, namespace, imported_at, "CHALLENGED")
             raise self._plugin_failure(error) from error
-        self._record_auth(job.id, worker_id, namespace, imported_at, "WORKING")
 
         forced_due = self._forced_verification_due(state, plugin.manifest.id)
         version_changed = remote.version_key != snapshot.current_version_key
         needs_download = snapshot.current_release_id is None or version_changed or forced_due
         if not needs_download:
+            self._record_auth(job.id, worker_id, namespace, imported_at, "WORKING")
             self._persist_remote_check(
                 job.id,
                 worker_id,
@@ -181,6 +183,8 @@ class MonitorCheckService:
         except TrackerPluginError as error:
             if error.code in (PluginErrorCode.AUTH_REQUIRED, PluginErrorCode.AUTH_FAILED):
                 self._record_auth(job.id, worker_id, namespace, imported_at, "EXPIRED")
+            elif error.code == PluginErrorCode.ACCESS_CHALLENGE:
+                self._record_auth(job.id, worker_id, namespace, imported_at, "CHALLENGED")
             raise self._plugin_failure(error) from error
         except TorrentValidationError as error:
             if forced_due and snapshot.current_release_id is not None and not version_changed:
@@ -211,6 +215,7 @@ class MonitorCheckService:
                 event_code="INVALID_TORRENT_RESPONSE",
             ) from error
 
+        self._record_auth(job.id, worker_id, namespace, imported_at, "WORKING")
         if self._same_torrent(snapshot, metadata):
             self._persist_remote_check(
                 job.id,
@@ -650,6 +655,12 @@ class MonitorCheckService:
                 None,
                 "TRACKER_UNAVAILABLE",
             ),
+            PluginErrorCode.ACCESS_CHALLENGE: (
+                True,
+                MonitorStatus.ERROR,
+                None,
+                "TRACKER_UNAVAILABLE",
+            ),
             PluginErrorCode.PROXY_ERROR: (
                 True,
                 MonitorStatus.PROXY_ERROR,
@@ -664,6 +675,7 @@ class MonitorCheckService:
             PluginErrorCode.PROXY_ERROR: "Проверьте хост, порт и пароль прокси либо временно отключите профиль.",
             PluginErrorCode.PLUGIN_PARSE_ERROR: "Проверьте доступность страницы и обновите плагин или fixture после изменения разметки.",
             PluginErrorCode.TRACKER_UNAVAILABLE: "Проверьте доступность трекера, DNS и выбранный прокси.",
+            PluginErrorCode.ACCESS_CHALLENGE: "Трекер вернул проверку Cloudflare. TorrWatch повторит запрос по расписанию.",
             PluginErrorCode.TEMPORARY_NETWORK_ERROR: "Проверьте сеть и повторите проверку позже.",
             PluginErrorCode.RATE_LIMITED: "Трекер ограничил частоту запросов; дождитесь следующей попытки.",
             PluginErrorCode.INVALID_TARGET: "Откройте настройки торрента и укажите конкретную поддерживаемую страницу.",

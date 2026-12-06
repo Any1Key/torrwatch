@@ -103,6 +103,8 @@ async def health():
 
 @app.post("/v1")
 async def solve(request: TorrWatchRequest, dep: BrowserDep):
+    if request.cmd in {"sessions.create", "sessions.destroy"}:
+        return {"status": "ok", "message": "Cookies are managed per request."}
     async with browser_lock:
         return await _solve_locked(request, dep)
 

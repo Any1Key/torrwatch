@@ -137,8 +137,8 @@ def _is_challenge(response: TransportResponse) -> bool:
 def _validate_response(response: TransportResponse) -> None:
     if _is_challenge(response):
         raise TrackerPluginError(
-            PluginErrorCode.TRACKER_UNAVAILABLE,
-            "NNM-Club access is blocked by a challenge; session validity is unknown.",
+            PluginErrorCode.ACCESS_CHALLENGE,
+            "Cloudflare ограничил доступ к NNM-Club.",
         )
     status = response.status_code
     if status in {401, 403}:

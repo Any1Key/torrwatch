@@ -129,13 +129,13 @@ async def test_nnm_plugin_decodes_and_downloads_through_context() -> None:
             403,
             {"cf-mitigated": "challenge"},
             b"synthetic-private-token",
-            PluginErrorCode.TRACKER_UNAVAILABLE,
+            PluginErrorCode.ACCESS_CHALLENGE,
         ),
         (
             200,
             {},
             b'<script src="/cdn-cgi/challenge-platform/test">_cf_chl_opt</script>',
-            PluginErrorCode.TRACKER_UNAVAILABLE,
+            PluginErrorCode.ACCESS_CHALLENGE,
         ),
         (401, {}, b"private", PluginErrorCode.AUTH_REQUIRED),
         (
@@ -182,5 +182,5 @@ async def test_nnm_challenge_health_and_download_do_not_trigger_bypass() -> None
     remote = await plugin.check(target, ctx)  # type: ignore[arg-type]
     with pytest.raises(TrackerPluginError) as exc:
         await plugin.download_torrent(target, remote, ctx)  # type: ignore[arg-type]
-    assert exc.value.code == PluginErrorCode.TRACKER_UNAVAILABLE
+    assert exc.value.code == PluginErrorCode.ACCESS_CHALLENGE
     assert http.calls == [index, URL, download]

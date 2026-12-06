@@ -142,3 +142,33 @@ async def test_phase7_plugins_use_scoped_transport_and_map_auth(
     with pytest.raises(TrackerPluginError) as error:
         await plugin.check(target, Context(auth_http))  # type: ignore[arg-type]
     assert error.value.code == PluginErrorCode.AUTH_REQUIRED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [200, 403])
+async def test_kinozal_distinguishes_cloudflare_from_account_auth(status: int) -> None:
+    plugin = KinozalPlugin()
+    registry = PluginRegistry()
+    registry.register(plugin)
+    _, target = registry.resolve(KINOZAL_URL)
+    http = RecordingHttp(
+        {
+            KINOZAL_URL: TransportResponse(
+                200, {}, (FIXTURES / "kinozal/release.html").read_bytes(), KINOZAL_URL, 1, 1
+            )
+        },
+        [],
+    )
+    ctx = Context(http)
+    state = await plugin.check(target, ctx)  # type: ignore[arg-type]
+    assert state.download_ref
+    for url in (KINOZAL_URL, state.download_ref, "https://dl.kinozal.guru/"):
+        http.responses[url] = TransportResponse(
+            status, {"cf-mitigated": "challenge"}, b"<html>Challenge</html>", url, 1, 1
+        )
+    for operation in (plugin.check(target, ctx), plugin.download_torrent(target, state, ctx)):  # type: ignore[arg-type]
+        with pytest.raises(TrackerPluginError, match="Cloudflare") as error:
+            await operation
+        assert error.value.code == PluginErrorCode.ACCESS_CHALLENGE
+    health = await plugin.test_auth(ctx)  # type: ignore[arg-type]
+    assert not health.available and not health.authentication_required

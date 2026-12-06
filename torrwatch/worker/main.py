@@ -350,7 +350,7 @@ async def refresh_tracker_sessions(
                     )
                 )
                 if stored is not None and stored.auth_status == "WORKING":
-                    logger.debug("Skipping %s refresh; stored session is working.", label)
+                    logger.debug("Skipping %s refresh; session status=%s.", label, stored.auth_status)
                     continue
             for attempt in range(2):
                 try:
@@ -447,29 +447,29 @@ async def run_worker(settings: Settings) -> None:
                     renewal_seconds=settings.worker_lease_renewal_seconds,
                     stop_event=stop_event,
                 )
+                if not stop_event.is_set():
+                    work_done += await delivery_cycle(
+                        database,
+                        secrets,
+                        identity,
+                        lease_seconds=settings.worker_job_lease_seconds,
+                        renewal_seconds=settings.worker_lease_renewal_seconds,
+                        stop_event=stop_event,
+                    )
+                if not stop_event.is_set():
+                    work_done += await notification_cycle(
+                        database,
+                        secrets,
+                        identity,
+                        lease_seconds=settings.worker_job_lease_seconds,
+                        renewal_seconds=settings.worker_lease_renewal_seconds,
+                        stop_event=stop_event,
+                    )
             except OperationalError as error:
                 if not is_sqlite_busy(error):
                     raise
                 logger.warning("Worker database is busy; retrying the cycle.")
                 work_done = 0
-            if not stop_event.is_set():
-                work_done += await delivery_cycle(
-                    database,
-                    secrets,
-                    identity,
-                    lease_seconds=settings.worker_job_lease_seconds,
-                    renewal_seconds=settings.worker_lease_renewal_seconds,
-                    stop_event=stop_event,
-                )
-            if not stop_event.is_set():
-                work_done += await notification_cycle(
-                    database,
-                    secrets,
-                    identity,
-                    lease_seconds=settings.worker_job_lease_seconds,
-                    renewal_seconds=settings.worker_lease_renewal_seconds,
-                    stop_event=stop_event,
-                )
             if work_done:
                 continue
             try:

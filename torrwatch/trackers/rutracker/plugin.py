@@ -22,7 +22,7 @@ from torrwatch.trackers.types import (
     TrackerPluginError,
     TrackerTarget,
 )
-from torrwatch.transport.http import TransportError
+from torrwatch.transport.http import TransportError, TransportResponse
 
 
 class RuTrackerPlugin:
@@ -74,6 +74,8 @@ class RuTrackerPlugin:
             response = await ctx.http.request("GET", "https://rutracker.org/forum/index.php")
         except TransportError:
             return PluginHealth(available=False, message="RuTracker is temporarily unavailable.")
+        if _is_challenge(response):
+            return PluginHealth(available=False, message="Cloudflare ограничил доступ к RuTracker.")
         if response.status_code in {401, 403}:
             return PluginHealth(available=True, authentication_required=True)
         return PluginHealth(available=response.status_code < 500)
@@ -88,12 +90,7 @@ class RuTrackerPlugin:
             response = await ctx.http.request("GET", target.canonical_url)
         except TransportError as error:
             raise _transport_plugin_error(error) from error
-        if response.headers.get("cf-mitigated", "").lower() == "challenge":
-            raise TrackerPluginError(
-                PluginErrorCode.TRACKER_UNAVAILABLE,
-                "RuTracker access is blocked by a Cloudflare challenge.",
-            )
-        _raise_for_status(response.status_code)
+        _validate_response(response)
         try:
             parsed = parse_topic_page(
                 decode_topic_page(response.body, response.headers), target.canonical_url, topic_id
@@ -126,11 +123,20 @@ class RuTrackerPlugin:
             response = await ctx.http.request("GET", state.download_ref)
         except TransportError as error:
             raise _transport_plugin_error(error) from error
-        _raise_for_status(response.status_code)
+        _validate_response(response)
         return response.body
 
 
-def _raise_for_status(status_code: int) -> None:
+def _is_challenge(response: TransportResponse) -> bool:
+    return response.headers.get("cf-mitigated", "").lower() == "challenge"
+
+
+def _validate_response(response: TransportResponse) -> None:
+    if _is_challenge(response):
+        raise TrackerPluginError(
+            PluginErrorCode.ACCESS_CHALLENGE, "Cloudflare ограничил доступ к RuTracker."
+        )
+    status_code = response.status_code
     if status_code in {401, 403}:
         raise TrackerPluginError(PluginErrorCode.AUTH_REQUIRED, "RuTracker session is required.")
     if status_code == 404:

@@ -60,6 +60,7 @@ class ConfigurationService:
             )
         statuses = {
             "WORKING": "Работает",
+            "CHALLENGED": "Доступ ограничен Cloudflare",
             "EXPIRED": "Истекла или неверная сессия трекера",
             "UNVERIFIED": "Ожидает проверки",
         }
