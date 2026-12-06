@@ -24,7 +24,7 @@ from src.challenge import (
 )
 from src.consts import HOST, LOG_LEVEL, PORT
 from src.content import build_response_content
-from src.endpoints import BrowserDep, _navigate_and_solve, _wait_for_networkidle, setup_routes
+from src.endpoints import BrowserDep, setup_routes
 from src.middlewares import LogRequest
 from src.models import LinkRequest, LinkResponse, Solution
 from src.utils import TimeoutTimer, remaining_ms, warm_up
@@ -47,6 +47,30 @@ app.add_middleware(LogRequest)
 browser_lock = asyncio.Lock()
 
 
+async def _wait_for_networkidle(dep, timer: TimeoutTimer) -> None:
+    with suppress(PlaywrightTimeoutError):
+        await dep.page.wait_for_load_state(
+            "networkidle", timeout=min(5000, remaining_ms(timer))
+        )
+
+
+async def _navigate_and_solve(dep, request, timer: TimeoutTimer):
+    logging.warning("Browser stage navigation started")
+    response = await dep.page.goto(
+        request.url, wait_until="domcontentloaded", timeout=remaining_ms(timer)
+    )
+    logging.warning("Browser stage DOM loaded")
+    # Allow the browser's initial verification navigation to settle.
+    await sleep(min(15, timer.remaining()))
+    logging.warning("Browser stage initial settle completed")
+    if await challenge_present(dep.page):
+        logging.warning("Browser stage challenge pending")
+        await solve_challenge(dep.page, timer)
+    logging.warning("Browser stage challenge cleared")
+    await _wait_for_networkidle(dep, timer)
+    return response
+
+
 async def _solve_embedded_turnstile(page, timer: TimeoutTimer) -> None:
     """Answer a Turnstile widget embedded in a normal login form."""
     token = page.locator('input[name="cf-turnstile-response"]')
@@ -64,7 +88,7 @@ async def _solve_embedded_turnstile(page, timer: TimeoutTimer) -> None:
 async def _submit_form(request: TorrWatchRequest, dep, timer: TimeoutTimer) -> None:
     fields = dict(parse_qsl(request.post_data or "", keep_blank_values=True))
     password = dep.page.locator(
-        'input[type="password"], input[name="password"], input[name="login_password"]'
+        'input[type="password"]:visible'
     )
     if await password.count() == 0:
         raise HTTPException(
@@ -83,8 +107,11 @@ async def _submit_form(request: TorrWatchRequest, dep, timer: TimeoutTimer) -> N
             if value:
                 await control.first.check(timeout=remaining_ms(timer))
         else:
-            await control.first.fill(value, timeout=remaining_ms(timer))
+            logging.warning("Browser stage filling field %s", name)
+            await control.first.fill(value, timeout=min(15000, remaining_ms(timer)))
+    logging.warning("Browser stage form filled")
     await _solve_embedded_turnstile(dep.page, timer)
+    logging.warning("Browser stage form ready")
     submit = form.locator('input[type="submit"], button[type="submit"], button')
     if await submit.count():
         await submit.first.click(timeout=remaining_ms(timer))
@@ -121,7 +148,9 @@ async def _solve_locked(request: TorrWatchRequest, dep):
                 for item in request.cookies
             ]
             await dep.context.add_cookies(cookies)
-        await setup_routes(request, dep)
+        # Preserve native browser networking for tracker challenge pages.
+        if "rutracker.org" not in request.url:
+            await setup_routes(request, dep)
         page_request = await _navigate_and_solve(dep, request, timer)
         if request.cmd == "request.post" and request.post_data is not None:
             await _submit_form(request, dep, timer)

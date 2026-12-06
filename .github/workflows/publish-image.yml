@@ -48,3 +48,24 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Extract browser solver metadata
+        id: solver-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ruslanchikt/torrwatch-browser-solver
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=beta,enable=${{ github.ref == 'refs/heads/beta' }}
+            type=ref,event=tag
+
+      - name: Build and push browser solver
+        uses: docker/build-push-action@v6
+        with:
+          context: ./docker/byparr
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.solver-meta.outputs.tags }}
+          labels: ${{ steps.solver-meta.outputs.labels }}
+          cache-from: type=gha,scope=browser-solver
+          cache-to: type=gha,mode=max,scope=browser-solver

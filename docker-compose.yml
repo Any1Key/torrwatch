@@ -3,7 +3,7 @@ services:
     container_name: torrwatch-flaresolverr
     # Byparr exposes the FlareSolverr-compatible /v1 API and currently handles
     # the tracker challenges that Chromium-based FlareSolverr cannot pass.
-    image: torrwatch-browser-solver:local
+    image: ${TORRWATCH_SOLVER_IMAGE:-ruslanchikt/torrwatch-browser-solver:beta}
     build:
       context: ./docker/byparr
     environment:
